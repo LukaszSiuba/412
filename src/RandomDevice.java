@@ -2,6 +2,7 @@ import java.util.*;
 public class RandomDevice implements Device{
     Random[] random = new Random[10];
 
+    //Maybe add the error checking
     @Override
     public int Open(String s) {
         for (int i = 0; i < random.length; i++) {
@@ -40,3 +41,4 @@ public class RandomDevice implements Device{
         return 0;
     }
 }
+
