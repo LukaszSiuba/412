@@ -1,12 +1,18 @@
-public class Kernel extends Process  {
+import java.util.HashMap;
+
+public class Kernel extends Process implements Device {
     private final Scheduler scheduler; //Scheduler member
+    private final HashMap<Integer, PCB> pcbMap = new HashMap<>();
 
     private final VFS vfs = new VFS();
     public Kernel(UserlandProcess[] startup) {
         scheduler = new Scheduler();
+        scheduler.setKernel(this);
         //Create PCBs for processes and call's getter from scheduler to populate list in scheduler class.
         for (UserlandProcess up : startup) {
-            scheduler.processes(new PCB(up, OS.PriorityType.interactive));
+            PCB newProcess = new PCB(up, OS.PriorityType.interactive);
+            scheduler.processes(newProcess);
+            pcbMap.put(newProcess.pid, newProcess);
         }
     }
     @Override
@@ -36,8 +42,12 @@ public class Kernel extends Process  {
                 case FreeMemory -> OS.retVal = FreeMemory((int) OS.parameters.get(0), (int) OS.parameters.get(1));
 
             }
+
+            if (scheduler.getCurrentlyRunning() != null) {
+                if scheduler.getCurrentlyRunning()
+            }
             //Start some process then acquire kernel semaphore.
-            scheduler.currentlyRunning.start();
+            scheduler.getCurrentlyRunning().start();
             stop();
         }
     }
@@ -49,6 +59,8 @@ public class Kernel extends Process  {
 
     //Calls scheduler's method to unschedule the current process so it never runs again and switches to the next process in the list.
     private void Exit() {
+        pcbMap.remove(getCurrentlyRunning().pid);
+        scheduler.removeWaitingProcesses(getCurrentlyRunning().pid);
         scheduler.ExitCurrentProcess();
     }
 
@@ -56,6 +68,7 @@ public class Kernel extends Process  {
     public int CreateProcess(UserlandProcess up, OS.PriorityType priority) {
         PCB newProcess = new PCB(up, priority);
         scheduler.processes(newProcess);
+        pcbMap.put(newProcess.pid, newProcess);
         return newProcess.pid;
     }
 
@@ -68,35 +81,64 @@ public class Kernel extends Process  {
         return getCurrentlyRunning().pid;
     }
 
-    private int Open(String s) {
-        return vfs.Open(s);
+    public int Open(String s) {
+        int[] ids = getCurrentlyRunning().getIds();
+        for (int i = 0; i < ids.length; i++) {
+            //Call vfs open if result is -1, fail otherwise by returning -1
+            if (ids[i] == -1) {
+                ids[i] = vfs.Open(s);
+                if (ids[i] != -1) {
+                    return i;
+                }
+            }
+        }
+        return -1;
     }
 
-    private void Close(int id) {
-        vfs.Close(id);
+    public void Close(int id) {
+        if (invalidID(id)) return;
+        var ids = getCurrentlyRunning().getIds()[id];
+        getCurrentlyRunning().getIds()[id] = -1;
+        vfs.Close(ids);
     }
 
-    private byte[] Read(int id, int size) {
-        return vfs.Read(id, size);
+    public byte[] Read(int id, int size) {
+        if (invalidID(id)) return new byte[0];
+        return vfs.Read(getCurrentlyRunning().getIds()[id], size);
     }
 
-    private void Seek(int id, int to) {
-        vfs.Seek(id, to);
+    public void Seek(int id, int to) {
+        if (invalidID(id)) return;
+        vfs.Seek(getCurrentlyRunning().getIds()[id], to);
     }
 
-    private int Write(int id, byte[] data) {
-        return vfs.Write(id, data);
+    public int Write(int id, byte[] data) {
+        if (invalidID(id)) return 0;
+        return vfs.Write(getCurrentlyRunning().getIds()[id], data);
     }
 
+    //Copy Constructor, populate sender pid, find target PCB, add message to message queue, restore to run queue
     private void SendMessage(KernelMessage km) {
+        KernelMessage kernelMessage = new KernelMessage(km);
+        kernelMessage.setSenderPID(getCurrentlyRunning().pid);
+        PCB target = pcbMap.get(kernelMessage.getTargetPID());
+        if (target != null) {
+            target.getMessages().add(kernelMessage);
+            scheduler.restoreToQueue(target.pid);
+        }
     }
 
+    //Check if current process has a message, if it does take it off queue and return. If not, call waitingProcess which handles
     private KernelMessage WaitForMessage() {
-        return null;
+       PCB currentProcess = getCurrentlyRunning();
+       if (!currentProcess.getMessages().isEmpty()) {
+           return currentProcess.getMessages().removeFirst();
+       }
+       scheduler.waitingProcess(currentProcess);
+       return null;
     }
-
     private int GetPidByName(String name) {
-        return 0; // change this
+        return scheduler.GetPidByName(name);
     }
 
     private void GetMapping(int virtualPage) {
@@ -114,6 +156,13 @@ public class Kernel extends Process  {
     }
     //Accessor: returns currentlyRunning PCB from scheduler.
     public PCB getCurrentlyRunning() {
-        return scheduler.currentlyRunning;
+        return scheduler.getCurrentlyRunning();
+    }
+    //check if the id passed is valid. if not, return true.
+    private boolean invalidID(int id) {
+        return id < 0 || id >= getCurrentlyRunning().getIds().length || getCurrentlyRunning().getIds()[id] == -1;
+    }
+    public void removeEntries(int pidKey) {
+        pcbMap.remove(pidKey);
     }
 }

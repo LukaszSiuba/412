@@ -2,62 +2,58 @@ import java.util.Arrays;
 import java.util.HashMap;
 
 public class VFS implements Device{
-    Device[] devices = new Device[10];
-    int[] ids = new int[10];
-    private final HashMap<String, Device> map = new HashMap<>(); //Maps string to device
+    //Need an array of device and id's. Will map VFS to id to (device,id) tuple.
+    private final Device[] devices = new Device[10];
+    private final int[] ids = new int[10];
+    private final HashMap<String, Device> map = new HashMap<>();
 
+    //Fill ids array with -1 to indicate empty, create two new devices called random and file
     public VFS() {
         Arrays.fill(ids, -1);
         map.put("random", new RandomDevice());
         map.put("file", new FakeFileSystem());
     }
+
     @Override
     public int Open(String s) {
-        //If filename is empty or null, return -1.
         if (s == null || s.isEmpty()) {
-            return -1;
+            throw new RuntimeException("Filename cannot be empty or null");
         }
-        String[] inputString = s.split(" ", 2); //"random 100, file data.dat" -> ["random", "100"], ["file", "data.dat"]
-        if (inputString.length < 2) {
+        String[] split = s.split(" ", 2);
+        Device deviceName = map.get(split[0]);
+        if (deviceName == null)
             return -1;
-        }
-        String deviceName = inputString[0];
-        String passedParam = inputString[1];
-
-        Device device = map.get(deviceName);
-        if (device == null) {
+        //If not parameters are going to be passed, create a new String array.
+        if (split.length == 1)
+            split = new String[] {split[0], ""};
+        //Pass remainder of split to open() call on device
+        int deviceID = deviceName.Open(split[1]);
+        if (deviceID == -1)
             return -1;
-        }
-        int dd = device.Open(passedParam);
-        if (dd == -1) {
-            return -1;
-        }
+        //Enumarates over devices and if the entry is null within the devices array we create the VFS tuple (device,id)
         for (int i = 0; i < devices.length; i++) {
             if (devices[i] == null) {
-                devices[i] = device;
-                ids[i] = dd;
+                devices[i] = deviceName;
+                ids[i] = deviceID;
                 return i;
             }
-
         }
-        device.Close(dd); // Clean up if no slot in VFS
         return -1;
     }
-
-    /// Removes the Device and ID entries, sets devices to null based on passed id index and set's ids array to -1 to indicate empty.
     @Override
     public void Close(int id) {
-        if (id < 0 || id >= devices.length || devices[id] == null) {
+        if (deviceIDInValid(id)) {
             return;
         }
         devices[id].Close(ids[id]);
         devices[id] = null;
         ids[id] = -1;
+
     }
 
     @Override
     public byte[] Read(int id, int size) {
-        if (id < 0 || id >= devices.length || devices[id] == null) {
+        if (deviceIDInValid(id)) {
             return new byte[0];
         }
         return devices[id].Read(ids[id], size);
@@ -65,7 +61,7 @@ public class VFS implements Device{
 
     @Override
     public void Seek(int id, int to) {
-        if (id < 0 || id >= devices.length || devices[id] == null) {
+        if (deviceIDInValid(id)) {
             return;
         }
         devices[id].Seek(ids[id], to);
@@ -74,9 +70,10 @@ public class VFS implements Device{
 
     @Override
     public int Write(int id, byte[] data) {
-        if (id < 0 || id >= devices.length || devices[id] == null) {
+        if (deviceIDInValid(id)) {
             return 0;
         }
         return devices[id].Write(ids[id], data);
     }
+    private boolean deviceIDInValid(int id) { return id < 0 || id >= devices.length || devices[id] == null; }
 }

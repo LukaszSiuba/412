@@ -1,3 +1,6 @@
+import java.util.Arrays;
+import java.util.LinkedList;
+
 public class PCB { // Process Control Block
     private static int nextPid = 1;
     public int pid;
@@ -6,16 +9,21 @@ public class PCB { // Process Control Block
     private Long wakeup; //Captures sleep state of process.
     private int runTimeout = 0; //Holds the amount of time a process runs to timeout.
     private boolean timedOutState = false;
+    private final int[] ids = new int[10];
+    private final String name;
+    private final LinkedList<KernelMessage> messages = new LinkedList<>();
     //Assigns the pid to nextPid and increments nextPid and set's priority and userlandprocess to passed parameters.
     PCB(UserlandProcess up, OS.PriorityType priority) {
         this.pid = nextPid++;
         this.priority = priority;
         this.userlandprocess = up;
+        Arrays.fill(ids, -1);
+        name = up.getClass().getSimpleName();
     }
 
     //Returns the name of the process by getting the class first, then the name of the class.
     public String getName() {
-        return userlandprocess.getClass().getName();
+        return name;
     }
 
     //Returns the priority type of the process.
@@ -65,5 +73,13 @@ public class PCB { // Process Control Block
 
     public void setRunTimeout(int runTimeout) {
         this.runTimeout = runTimeout;
+    }
+
+    public LinkedList<KernelMessage> getMessages() {
+        return messages;
+    }
+    //Accessor
+    public int[] getIds() {
+        return ids;
     }
 }

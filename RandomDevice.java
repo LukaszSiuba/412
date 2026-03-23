@@ -1,56 +1,51 @@
 import java.util.Random;
-public class RandomDevice implements Device{
-    Random[] randomObjects = new Random[10]; //Array of ten items of random objects
+public class RandomDevice implements Device {
+    private final Random[] random = new Random[10];
 
     @Override
     public int Open(String s) {
-        //Loop over Random[]
-        for (int i = 0; i < randomObjects.length; i++) {
-            //Checks if the spot is empty/null, if yes, we assign the index to be the seed for the random class converting string s to an integer if s is not null or empty, else we create a new random object
-            if (randomObjects[i] == null) {
+        //Loops over the random array, if the index is not empty we check if the supplied string is either null or empty, if it isn't we move forward and assume that the index is a see else, we create a new random object.
+        for (int i = 0; i < random.length; i++) {
+            if (random[i] == null) {
                 if (s != null && !s.isEmpty()) {
-                    try {
-                        randomObjects[i] = new Random(Integer.parseInt(s));
-                    } catch (NumberFormatException e) {
-                        randomObjects[i] = new Random();
-                    }
+                    random[i] = new Random(Integer.parseInt(s));
                 } else {
-                    randomObjects[i] = new Random();
+                    random[i] = new Random();
                 }
                 return i;
             }
         }
-        return -1; //No empty slot found.
+        return -1;
     }
-    //Nulls the device entry in the array at the respective index
+    //Nulls the device entry at passed index id.
     @Override
     public void Close(int id) {
-        if (deviceIDValid(id))
-            randomObjects[id] = null;
+        if (deviceIDInValid(id)) return;
+        random[id] = null;
     }
 
-    //Create/fill an array with random values
+    //Creates/Fills the bytes array with random values and returns.
     @Override
     public byte[] Read(int id, int size) {
+        if (deviceIDInValid(id)) return new byte[0];
         byte[] bytes = new byte[size];
-        if (deviceIDValid(id))
-            randomObjects[id].nextBytes(bytes);
+        random[id].nextBytes(bytes);
         return bytes;
     }
-    //Read random bytes
+
+    //Goes to the byte index passed from to and generates random bytes till the index to.
     @Override
     public void Seek(int id, int to) {
-        byte[] bytes = new byte[to]; //byte array of size to ~ where we go till
-        if (deviceIDValid(id))
-            randomObjects[id].nextBytes(bytes); //Generate random bytes to move forward
+        if (deviceIDInValid(id)) return;
+        byte[] bytes = new byte[to];
+        random[id].nextBytes(bytes);
     }
-    //Do nothing return 0.
+
+    //Return 0
     @Override
     public int Write(int id, byte[] data) {
         return 0;
     }
-    //Helper to check if the device is is valid, checks out of bounds, slot taken, negative id
-    private boolean deviceIDValid(int id) {
-        return id >= 0 && id < randomObjects.length && randomObjects[id] != null;
-    }
+    //Helper to check wether id passes is valid.
+    private boolean deviceIDInValid(int id) { return id < 0 || id >= random.length || random[id] == null; }
 }

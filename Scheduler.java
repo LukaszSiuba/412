@@ -4,22 +4,27 @@ import java.time.Clock;
 public class Scheduler {
     //Instances
     //private final LinkedList<PCB> processList = new LinkedList<>();
-    public PCB currentlyRunning;
-    private final Timer timerForInterrupt = new Timer();
+    private PCB currentlyRunning;
     private final Random ran = new Random();
 
     //Queues for each priority
     private final Queue<PCB> realTimeQueue = new LinkedList<>();
     private final Queue<PCB> interactiveQueue = new LinkedList<>();
     private final Queue<PCB> backgroundQueue = new LinkedList<>();
+    private final HashMap<Integer, PCB> waitingProcesses = new HashMap<>();
 
     //Initializes clock class to get current insance to data and time using default time zone.
     private final Clock clock = Clock.systemDefaultZone();
     //Sleep should not put the process back on our one queue, it should put the process in a separate list for sleeping processes.
     private final LinkedList<PCB> sleepingProcesses = new LinkedList<>();
 
+    private  Kernel kernel;
+    public void setKernel(Kernel kernel) {
+        this.kernel = kernel;
+    }
     //Uses schedulerAtFixedRate to set a timer that interrupts every 250ms.
     public Scheduler() {
+        Timer timerForInterrupt = new Timer();
         timerForInterrupt.scheduleAtFixedRate(new TimerTask() {
             @Override
             public void run() {
@@ -40,6 +45,19 @@ public class Scheduler {
                 sleepingProcessesIterator.remove();
             }
         }
+        //When a process ends, close all of its open devices and remove entries from kernel.
+        if (currentlyRunning != null && currentlyRunning.isDone()) {
+            kernel.removeEntries(currentlyRunning.pid);
+            for (int i = 0; i < currentlyRunning.getIds().length; i++) {
+                if (currentlyRunning.getIds()[i] != -1) {
+                    kernel.Close(i);
+                }
+            }
+            //Set current process to null and choose random from queue
+            currentlyRunning = null;
+            RandomProcessFromQueue();
+            return;
+        }
         if (currentlyRunning != null) {
             //Check if current process is timed out, if so, increment the timeout counter by 1. If it is not timed out, set counter to 0.
             if (currentlyRunning.isTimedOut()) {
@@ -57,7 +75,7 @@ public class Scheduler {
                 }
                 //Handles demoted showcase
                 if (previousPriority != currentlyRunning.getPriority()) {
-                    System.out.println("Demoted from:" + previousPriority + "->" + currentlyRunning.getPriority() + "Process name: " + currentlyRunning.getName());
+                    System.out.println("Demoted from:" + previousPriority + "->" + currentlyRunning.getPriority() + "Process name: " + currentlyRunning.getName() + " PID: " + currentlyRunning.pid);
                 }
                 //Reset
                 currentlyRunning.setRunTimeout(0);
@@ -77,9 +95,16 @@ public class Scheduler {
             SwitchProcess();
         }
     }
-
-    //Unschedules current process then calls switch process to run something else.
+    //When a process shuts down (Exit), if any device ids are in use, it calls close() on each one.
     public void ExitCurrentProcess() {
+        if (currentlyRunning != null) {
+            for (int i = 0; i < currentlyRunning.getIds().length; i++) {
+                if (currentlyRunning.getIds()[i] != -1) {
+                    kernel.Close(i);
+                }
+            }
+        }
+        //Sets the shutdown process to null then calls switch to task switch.
         currentlyRunning = null;
         SwitchProcess();
     }
@@ -139,5 +164,48 @@ public class Scheduler {
         } else {
             currentlyRunning = backgroundQueue.poll();
         }
+    }
+    //Loops over each queue and checks if the pcb with the name passed in is in the queue.
+    public int processInQueue(Iterable<PCB> processQueue, String name) {
+       for (PCB pcb : processQueue) {
+           if (pcb.getName().equals(name)) {
+               return pcb.pid;
+           }
+       }
+       return -1; //Not found
+    }
+    //Returns the PID of a process with that name
+    public int GetPidByName(String name) {
+        for (Iterable<PCB> processQueue : Arrays.asList(realTimeQueue, interactiveQueue, backgroundQueue, sleepingProcesses,  waitingProcesses.values())) {
+            int pid = processInQueue(processQueue, name);
+            if (pid != -1) {
+                return pid;
+            }
+        }
+        //If the process is not in a queue, check if it is currently running.
+        if (currentlyRunning != null && currentlyRunning.getName().equals(name)) {
+            return currentlyRunning.pid;
+        }
+        return -1;
+    }
+    //if this PCB is waiting for a message restore it to its proper runnable queue
+    public void restoreToQueue(int pid) {
+        PCB pcb = waitingProcesses.remove(pid);
+        if (pcb != null) {
+            assignProcessPriority(pcb);
+        }
+    }
+    //If current process does not have a message, we wait.
+    public void waitingProcess(PCB pcb) {
+        currentlyRunning = null;
+        SwitchProcess();//Task switch
+        waitingProcesses.put(pcb.pid, pcb);
+    }
+    //Remove process from waiting processes as we are calling EXIT kernel call.
+    public void removeWaitingProcesses(int pid) {
+        waitingProcesses.remove(pid);
+    }
+    public PCB getCurrentlyRunning() {
+        return currentlyRunning;
     }
 }
