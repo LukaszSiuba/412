@@ -42,9 +42,11 @@ public class Kernel extends Process implements Device {
                 case FreeMemory -> OS.retVal = FreeMemory((int) OS.parameters.get(0), (int) OS.parameters.get(1));
 
             }
-
             if (scheduler.getCurrentlyRunning() != null) {
-                if scheduler.getCurrentlyRunning()
+                if (scheduler.getCurrentlyRunning().isWaiting()) {
+                    OS.retVal = scheduler.getCurrentlyRunning().getHeadMessage();
+                    scheduler.getCurrentlyRunning().setWaiting(false);
+                }
             }
             //Start some process then acquire kernel semaphore.
             scheduler.getCurrentlyRunning().start();
@@ -128,7 +130,7 @@ public class Kernel extends Process implements Device {
         }
     }
 
-    //Check if current process has a message, if it does take it off queue and return. If not, call waitingProcess which handles
+    //Check if current process has a message, if it does take it off queue and return. If not, call waitingProcess which handles descheduling
     private KernelMessage WaitForMessage() {
        PCB currentProcess = getCurrentlyRunning();
        if (!currentProcess.getMessages().isEmpty()) {

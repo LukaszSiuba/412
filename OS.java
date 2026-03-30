@@ -138,10 +138,10 @@ public class OS {
     }
 
     public static KernelMessage WaitForMessage() {
-            parameters.clear();
-            currentCall = CallType.WaitForMessage;
-            startTheKernel();
-            return (KernelMessage) retVal;
+        parameters.clear();
+        currentCall = CallType.WaitForMessage;
+        startTheKernel();
+        return (KernelMessage) retVal;
     }
 
     public static int GetPidByName(String name) {

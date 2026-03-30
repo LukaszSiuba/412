@@ -12,11 +12,13 @@ public class PCB { // Process Control Block
     private final int[] ids = new int[10];
     private final String name;
     private final LinkedList<KernelMessage> messages = new LinkedList<>();
+    private  boolean isWaiting;
     //Assigns the pid to nextPid and increments nextPid and set's priority and userlandprocess to passed parameters.
     PCB(UserlandProcess up, OS.PriorityType priority) {
         this.pid = nextPid++;
         this.priority = priority;
         this.userlandprocess = up;
+        this.isWaiting = false;
         Arrays.fill(ids, -1);
         name = up.getClass().getSimpleName();
     }
@@ -78,6 +80,18 @@ public class PCB { // Process Control Block
     public LinkedList<KernelMessage> getMessages() {
         return messages;
     }
+
+    public boolean isWaiting() {
+        return isWaiting;
+   }
+   public void setWaiting(boolean waiting) {
+        isWaiting = waiting;
+   }
+   //If messages is empty return null, else return the first/next message in queue.
+   public KernelMessage getHeadMessage() {
+        return messages.isEmpty() ? null : messages.poll();
+   }
+
     //Accessor
     public int[] getIds() {
         return ids;

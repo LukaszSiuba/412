@@ -13,14 +13,14 @@ public class KernelMessage {
     public KernelMessage(int targetPID, int typeOfMessage, byte[] data) {
         this.targetPID = targetPID;
         this.typeOfMessage = typeOfMessage;
-        this.data = (data == null) ? null : Arrays.copyOf(data, data.length);
+        this.data = Arrays.copyOf(data, data.length);
     }
 
     //Copy Constructor
     public KernelMessage(KernelMessage km) {
         this.targetPID = km.targetPID;
         this.typeOfMessage = km.typeOfMessage;
-        this.data = (km.data == null) ? null : Arrays.copyOf(km.data, km.data.length);
+        this.data = Arrays.copyOf(km.data, km.data.length);
         this.senderPID = km.senderPID;
     }
 
@@ -38,7 +38,7 @@ public class KernelMessage {
     }
 
     public byte[] getData() {
-        return (data == null) ? null : Arrays.copyOf(data, data.length);
+        return Arrays.copyOf(data, data.length);
     }
 
     //Setter ~ Sender will create the message.
