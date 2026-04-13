@@ -21,9 +21,10 @@ public class PCB { // Process Control Block
         this.priority = priority;
         this.userlandprocess = up;
         this.isWaiting = false;
+        name = up.getClass().getSimpleName();
+        //Fill both the ids and memPageMap int arrays with -1s meaning no ids and no mappings
         Arrays.fill(ids, -1);
         Arrays.fill(memPageMap, -1);
-        name = up.getClass().getSimpleName();
     }
 
     //Returns the name of the process by getting the class first, then the name of the class.

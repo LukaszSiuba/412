@@ -151,14 +151,16 @@ public class Kernel extends Process implements Device {
 
     //GetMapping should update (randomly) one of the two TLB entries.
     private void GetMapping(int virtualPage) {
-        int[] memMap = getCurrentlyRunning().getMemoryPageMap();
-        var randomTime = (System.currentTimeMillis() % 2);
-        int randomIndex = Math.toIntExact(randomTime);
-        //Updates either one of the two TLB entries
-        Hardware.TLB[randomIndex][0] = virtualPage;
-        Hardware.TLB[randomIndex][1] = memMap[virtualPage];
-        if (memMap[virtualPage] == -1) {
-            System.out.println("Seg fault - process " + getCurrentlyRunning().pid + " killed");
+        PCB currentProcess = getCurrentlyRunning();
+        int[] memoryMap = currentProcess.getMemoryPageMap();
+        //Use the currentTime to return either a 0 or 1 for randomly updating either TLB entries then cast to int.
+        int index = (int) (System.currentTimeMillis() % 2);
+        //Updates either one of the two TLB entries so either the first virtual
+        Hardware.TLB[index][0] = virtualPage;
+        Hardware.TLB[index][1] = memoryMap[virtualPage];
+        //If there is no mapping, we kill the current process and print a seg fault message.
+        if (memoryMap[virtualPage] == -1) {
+            System.out.println("Segmentation fault for process: " + getCurrentlyRunning().pid + ", Process has been killed");
             Exit();
         }
     }
