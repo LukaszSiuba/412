@@ -15,6 +15,7 @@ public class SecondProcess extends UserlandProcess{
         OS.Seek(f1, 0);
         byte[] process2 = OS.Read(f1, 100);
         System.out.println("Process 2 -> This is what I see for t1.txt after writing: " + " " + new String(process2).trim());
+        System.out.println("====Second Process Has Finished!====");
         OS.Exit();
     }
 }

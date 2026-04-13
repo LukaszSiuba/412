@@ -13,6 +13,8 @@ public class PCB { // Process Control Block
     private final String name;
     private final LinkedList<KernelMessage> messages = new LinkedList<>();
     private  boolean isWaiting;
+    private final int[] memPageMap = new int[100];
+
     //Assigns the pid to nextPid and increments nextPid and set's priority and userlandprocess to passed parameters.
     PCB(UserlandProcess up, OS.PriorityType priority) {
         this.pid = nextPid++;
@@ -20,6 +22,7 @@ public class PCB { // Process Control Block
         this.userlandprocess = up;
         this.isWaiting = false;
         Arrays.fill(ids, -1);
+        Arrays.fill(memPageMap, -1);
         name = up.getClass().getSimpleName();
     }
 
@@ -36,7 +39,6 @@ public class PCB { // Process Control Block
     public void requestStop() { /* calls userlandprocess’ requestStop() */
         timedOutState = true;
         userlandprocess.requestStop();
-
     }
 
     public void stop() { /* calls userlandprocess stop() */
@@ -83,17 +85,20 @@ public class PCB { // Process Control Block
 
     public boolean isWaiting() {
         return isWaiting;
-   }
-   public void setWaiting(boolean waiting) {
+    }
+    public void setWaiting(boolean waiting) {
         isWaiting = waiting;
-   }
-   //If messages is empty return null, else return the first/next message in queue.
-   public KernelMessage getHeadMessage() {
+    }
+    //If messages is empty return null, else return the first/next message in queue.
+    public KernelMessage getHeadMessage() {
         return messages.isEmpty() ? null : messages.poll();
-   }
+    }
 
     //Accessor
     public int[] getIds() {
         return ids;
+    }
+    public int[] getMemoryPageMap() {
+        return memPageMap;
     }
 }

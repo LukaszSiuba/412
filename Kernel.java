@@ -1,8 +1,10 @@
+import java.util.Arrays;
 import java.util.HashMap;
 
 public class Kernel extends Process implements Device {
     private final Scheduler scheduler; //Scheduler member
     private final HashMap<Integer, PCB> pcbMap = new HashMap<>();
+    private final boolean[] freePages = new boolean[1024];
 
     private final VFS vfs = new VFS();
     public Kernel(UserlandProcess[] startup) {
@@ -14,6 +16,7 @@ public class Kernel extends Process implements Device {
             scheduler.processes(newProcess);
             pcbMap.put(newProcess.pid, newProcess);
         }
+        Arrays.fill(freePages, true); //Sets boolean array for free pages to true indicating free
     }
     @Override
     public void main() {
@@ -40,10 +43,12 @@ public class Kernel extends Process implements Device {
                 case GetMapping -> GetMapping((int) OS.parameters.get(0));
                 case AllocateMemory -> OS.retVal = AllocateMemory((int) OS.parameters.get(0));
                 case FreeMemory -> OS.retVal = FreeMemory((int) OS.parameters.get(0), (int) OS.parameters.get(1));
-
             }
+            //If we have a current process
             if (scheduler.getCurrentlyRunning() != null) {
+                //Check if the process is waiting
                 if (scheduler.getCurrentlyRunning().isWaiting()) {
+                    //If it is, we set the return value to the head of the message queue and set waiting to false so it can run again.
                     OS.retVal = scheduler.getCurrentlyRunning().getHeadMessage();
                     scheduler.getCurrentlyRunning().setWaiting(false);
                 }
@@ -61,6 +66,7 @@ public class Kernel extends Process implements Device {
 
     //Calls scheduler's method to unschedule the current process so it never runs again and switches to the next process in the list.
     private void Exit() {
+        FreeAllMemory(getCurrentlyRunning());
         pcbMap.remove(getCurrentlyRunning().pid);
         scheduler.removeWaitingProcesses(getCurrentlyRunning().pid);
         scheduler.ExitCurrentProcess();
@@ -132,29 +138,88 @@ public class Kernel extends Process implements Device {
 
     //Check if current process has a message, if it does take it off queue and return. If not, call waitingProcess which handles descheduling
     private KernelMessage WaitForMessage() {
-       PCB currentProcess = getCurrentlyRunning();
-       if (!currentProcess.getMessages().isEmpty()) {
-           return currentProcess.getMessages().removeFirst();
-       }
-       scheduler.waitingProcess(currentProcess);
-       return null;
+        PCB currentProcess = getCurrentlyRunning();
+        if (!currentProcess.getMessages().isEmpty())
+            return currentProcess.getMessages().removeFirst();
+        scheduler.waitingProcess(currentProcess);
+        return null;
     }
     private int GetPidByName(String name) {
         return scheduler.GetPidByName(name);
     }
 
+
+    //GetMapping should update (randomly) one of the two TLB entries.
     private void GetMapping(int virtualPage) {
+        int[] memMap = getCurrentlyRunning().getMemoryPageMap();
+        var randomTime = (System.currentTimeMillis() % 2);
+        int randomIndex = Math.toIntExact(randomTime);
+        //Updates either one of the two TLB entries
+        Hardware.TLB[randomIndex][0] = virtualPage;
+        Hardware.TLB[randomIndex][1] = memMap[virtualPage];
+        if (memMap[virtualPage] == -1) {
+            System.out.println("Seg fault - process " + getCurrentlyRunning().pid + " killed");
+            Exit();
+        }
     }
 
+    //returns the start virtual address
     private int AllocateMemory(int size) {
-        return 0; // change this
+        int pages = size / 1024;
+        int[] memMap = getCurrentlyRunning().getMemoryPageMap();
+        int startingPage = -1;
+        int count = 0;
+
+        // Search memoryPageMap for contiguous virtual space
+        for (int i = 0; i < memMap.length; i++) {
+            if (memMap[i] == -1) {
+                if (count == 0) startingPage = i;
+                count++;
+                if (count == pages) break;
+            } else {
+                count = 0;
+                startingPage = -1;
+            }
+        }
+
+        // No virtual space found
+        if (count < pages) return -1;
+
+        // Find free physical pages, mark as in use, assign to process's map
+        int virtualPage = startingPage;
+        for (int i = 0; i < freePages.length && pages > 0; i++) {
+            if (freePages[i]) {
+                freePages[i] = false;
+                memMap[virtualPage] = i;
+                virtualPage++;
+                pages--;
+            }
+        }
+
+        return startingPage * 1024;
     }
 
     private boolean FreeMemory(int pointer, int size) {
-        return true;
+       int pages = size / 1024;
+       int startingPage = pointer / 1024;
+       for (int i = 0; i < pages; i++) {
+           int physicalPage = getCurrentlyRunning().getMemoryPageMap()[startingPage + i];
+           if (physicalPage != -1) {
+               freePages[physicalPage] = true;
+               getCurrentlyRunning().getMemoryPageMap()[startingPage + i] = -1;
+           }
+       }
+       return true;
     }
 
     private void FreeAllMemory(PCB currentlyRunning) {
+        int[] memoryMap = currentlyRunning.getMemoryPageMap();
+        for (int i = 0; i < memoryMap.length; i++) {
+            if (memoryMap[i] != -1) {
+                freePages[memoryMap[i]] = true;
+                memoryMap[i] = -1;
+            }
+        }
     }
     //Accessor: returns currentlyRunning PCB from scheduler.
     public PCB getCurrentlyRunning() {
@@ -166,5 +231,8 @@ public class Kernel extends Process implements Device {
     }
     public void removeEntries(int pidKey) {
         pcbMap.remove(pidKey);
+    }
+    public void freeAllMemory(PCB pcb) {
+        FreeAllMemory(pcb);
     }
 }

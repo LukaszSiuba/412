@@ -159,8 +159,9 @@ public class OS {
         currentCall = CallType.GetMapping;
         startTheKernel();
     }
-
+    //Need ot ensure that size and pointer are multiples of 1024, return failure if not.
     public static int AllocateMemory(int size ) {
+        if (size % 1024 != 0) return -1;
         parameters.clear();
         parameters.add(size);
         currentCall = CallType.AllocateMemory;
@@ -168,7 +169,9 @@ public class OS {
         return (int) retVal;
     }
 
+    //Need ot ensure that size and pointer are multiples of 1024, return failure if not.
     public static boolean FreeMemory(int pointer, int size) {
+        if (size % 1024 != 0 || pointer % 1024 != 0 ) return false;
         parameters.clear();
         parameters.add(pointer);
         parameters.add(size);

@@ -36,11 +36,9 @@ public class KernelMessage {
     public int getWhatMessage() {
         return typeOfMessage;
     }
-
     public byte[] getData() {
         return Arrays.copyOf(data, data.length);
     }
-
     //Setter ~ Sender will create the message.
     public void setSenderPID(int senderPID) {
         this.senderPID = senderPID;

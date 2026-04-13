@@ -36,6 +36,7 @@ public class Scheduler {
 
     //Use an iterator to loop through sleeping process list, we check while the iterator has a next process, we set as a new PCB then check timing with current clock.
     public void SwitchProcess() {
+        Hardware.clearTLB();
         Iterator<PCB> sleepingProcessesIterator = sleepingProcesses.iterator();
         while (sleepingProcessesIterator.hasNext()) {
             PCB sleepingProcess = sleepingProcessesIterator.next();
@@ -47,6 +48,7 @@ public class Scheduler {
         }
         //When a process ends, close all of its open devices and remove entries from kernel.
         if (currentlyRunning != null && currentlyRunning.isDone()) {
+            kernel.freeAllMemory(currentlyRunning);
             kernel.removeEntries(currentlyRunning.pid);
             for (int i = 0; i < currentlyRunning.getIds().length; i++) {
                 if (currentlyRunning.getIds()[i] != -1) {
@@ -167,12 +169,12 @@ public class Scheduler {
     }
     //Loops over each queue and checks if the pcb with the name passed in is in the queue.
     public int processInQueue(Iterable<PCB> processQueue, String name) {
-       for (PCB pcb : processQueue) {
-           if (pcb.getName().equals(name)) {
-               return pcb.pid;
-           }
-       }
-       return -1; //Not found
+        for (PCB pcb : processQueue) {
+            if (pcb.getName().equals(name)) {
+                return pcb.pid;
+            }
+        }
+        return -1; //Not found
     }
     //Returns the PID of a process with that name. Checks the three priorities queues, sleeping processes queue, and waiting processes hashmap by checking pcbs
     public int GetPidByName(String name) {
@@ -190,11 +192,10 @@ public class Scheduler {
     }
     //if this PCB is waiting for a message restore it to its proper runnable queue
     public void restoreToQueue(int pid) {
-       PCB pcb = waitingProcesses.remove(pid);
-       if (pcb != null) {
-           pcb.setWaiting(false);
-           assignProcessPriority(pcb);
-       }
+        PCB pcb = waitingProcesses.remove(pid);
+        if (pcb != null) {
+            assignProcessPriority(pcb);
+        }
     }
     //If current process does not have a message, we wait.
     public void waitingProcess(PCB pcb) {
@@ -205,10 +206,10 @@ public class Scheduler {
     }
     //Remove process from waiting processes as we are calling EXIT kernel call.
     public void removeWaitingProcesses(int pid) {
-       PCB pcb = waitingProcesses.remove(pid);
-       if (pcb != null) {
-           pcb.setWaiting(false);
-       }
+        PCB pcb = waitingProcesses.remove(pid);
+        if (pcb != null) {
+            pcb.setWaiting(false);
+        }
     }
     public PCB getCurrentlyRunning() {
         return currentlyRunning;
