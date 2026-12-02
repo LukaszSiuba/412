@@ -1,6 +1,6 @@
 public class Hardware {
     private static final int pageSize = 1024; //1 KB pages
-    private static final byte[] PhysicalMemory = new byte[1048576]; //1 MB of memory
+    public static final byte[] PhysicalMemory = new byte[1048576]; //1 MB of memory
     public static final int[][] TLB = new int[2][2];
 
     public static byte Read(int address) {
@@ -35,5 +35,12 @@ public class Hardware {
             }
         }
         return -1;
+    }
+    //Clear the TLB on a Task Switch
+    public static void ClearTheTLB() {
+        for (int i = 0; i < TLB.length; i++) {
+            TLB[i][0] = -1;
+            TLB[i][1] = -1;
+        }
     }
 }

@@ -5,11 +5,15 @@ public class Kernel extends Process implements Device {
     private final Scheduler scheduler; //Scheduler member
     private final HashMap<Integer, PCB> pcbMap = new HashMap<>();
     private final boolean[] freePages = new boolean[1024];
+    //Paging - Int to track the page number and store swap file instance.
+    private  int nextPageToWriteOut = 0;
+    private final int swapFile;
 
     private final VFS vfs = new VFS();
     public Kernel(UserlandProcess[] startup) {
         scheduler = new Scheduler();
         scheduler.setKernel(this);
+        swapFile = vfs.Open("file SwapFile");
         //Create PCBs for processes and call's getter from scheduler to populate list in scheduler class.
         for (UserlandProcess up : startup) {
             PCB newProcess = new PCB(up, OS.PriorityType.interactive);
@@ -151,77 +155,152 @@ public class Kernel extends Process implements Device {
 
     //GetMapping should update (randomly) one of the two TLB entries.
     private void GetMapping(int virtualPage) {
+        if (virtualPage < 0 || virtualPage >= 1024) return;
+        int PageSize = 1024;
+        byte[] TotalMem = Hardware.PhysicalMemory;
         PCB currentProcess = getCurrentlyRunning();
-        int[] memoryMap = currentProcess.getMemoryPageMap();
+        VirtualToPhysicalMapping[] memoryMap = currentProcess.getMemoryPageMap();
+        //If there is no mapping, we kill the current process and print a seg fault message. Also check for out of bounds when pointer is out of range of the memory map.
+        if (memoryMap.length <= virtualPage|| memoryMap[virtualPage] == null) {
+            System.out.println("Segmentation fault for process: " + getCurrentlyRunning().pid);
+            Exit();
+            return;
+        }
+        //If the physical page is -1, we find a physical page in use and assign it
+        if (memoryMap[virtualPage].physicalPageNumber == -1) {
+            boolean foundPhysicalPage = physicalPageInUse(memoryMap, virtualPage);
+            //If no physical pages are found, we start the page swap process
+            if (!foundPhysicalPage) {
+                //Indication for page swap
+                if (nextPageToWriteOut % 150 == 0)
+                    System.out.println("We expect later processes to swap while earlier process fill avaliable space: Page swap triggered" + getCurrentlyRunning().pid);
+                PCB RandomProcess = scheduler.getRandomProcess();
+                VirtualToPhysicalMapping[] pages = RandomProcess.getMemoryPageMap();
+                //Have to find where the physical page is in use from the random process
+                for (VirtualToPhysicalMapping page : pages) {
+                    if (page != null && page.physicalPageNumber != -1) {
+                        int randomPageNumber = page.physicalPageNumber;
+                        //Assign a new block of the swap file if they didnt have one already for the victim page.
+                        if (page.onDiskPageNumber == -1) {
+                            page.onDiskPageNumber = nextPageToWriteOut++;
+                        }
+                        //Write the victim page to disk, we need the position of where to write in the disk, the physical offset of the victim page number, and the victim page data.
+                        int diskPosition = page.onDiskPageNumber * PageSize;
+                        int offset = randomPageNumber * PageSize;
+                        byte[] data = new byte[PageSize];
+                        System.arraycopy(TotalMem, offset, data, 0, PageSize);
+                        //Seek to the correct position where the swap file will be written to then write the swap file to disk with the corrsponding victim page data.
+                        vfs.Seek(swapFile, diskPosition);
+                        vfs.Write(swapFile, data);
+                        //Set the victim physical page to -1 and ours to the victims old value
+                        page.physicalPageNumber = -1;
+                        memoryMap[virtualPage].physicalPageNumber = randomPageNumber;
+                        break;
+                    }
+                }
+            }
+            //If data was previously written to disk, load the old data in and populate physical page.
+            if (memoryMap[virtualPage].onDiskPageNumber != -1) {
+                int diskPosition = memoryMap[virtualPage].onDiskPageNumber * PageSize;
+                int physicalOffset = memoryMap[virtualPage].physicalPageNumber * PageSize;
+                //Seek to old data, and read it.
+                vfs.Seek(swapFile, diskPosition);
+                byte[] pageData = vfs.Read(swapFile, PageSize);
+                //Load old data into physical memory and populate the physical page
+                System.arraycopy(pageData, 0, TotalMem, physicalOffset, PageSize);
+            } else {
+                //So if we have no data ever written to disk, take the offset where the physical page number is located, create a data byte[] array then fill the physical memory where offset is with 0s.
+                int physicalOffset = memoryMap[virtualPage].physicalPageNumber * PageSize;
+                byte[] data = new byte[PageSize];
+                System.arraycopy(data, 0, TotalMem, physicalOffset, PageSize);
+            }
+        }
         //Use the currentTime to return either a 0 or 1 for randomly updating either TLB entries then cast to int.
         int index = (int) (System.currentTimeMillis() % 2);
         //Updates either one of the two TLB entries so either the first virtual
         Hardware.TLB[index][0] = virtualPage;
-        Hardware.TLB[index][1] = memoryMap[virtualPage];
-        //If there is no mapping, we kill the current process and print a seg fault message.
-        if (memoryMap[virtualPage] == -1) {
-            System.out.println("Segmentation fault for process: " + getCurrentlyRunning().pid + ", Process has been killed");
-            Exit();
-        }
+        Hardware.TLB[index][1] = memoryMap[virtualPage].physicalPageNumber;
+
     }
 
     //returns the start virtual address
     private int AllocateMemory(int size) {
-        int pages = size / 1024;
-        int[] memMap = getCurrentlyRunning().getMemoryPageMap();
-        int startingPage = -1;
-        int count = 0;
-
-        // Search memoryPageMap for contiguous virtual space
+        if (size <= 0 || size % 1024 != 0) return -1;
+        PCB currentProcess = getCurrentlyRunning();
+        VirtualToPhysicalMapping[] memMap = currentProcess.getMemoryPageMap();
+        int amountOfPages = size / 1024;
+        //Hold the start of where the virtual pointer should point for the free block and hold the count for the consecutive free pages found.
+        int startingVirtualPointer = -1;
+        int consecutiveFreePages = 0;
+        //Loop over the memMap virtual to physical mapping array and check if the index is null meaning that have not allocated space yet to a free page slot. So no mapping entries
         for (int i = 0; i < memMap.length; i++) {
-            if (memMap[i] == -1) {
-                if (count == 0) startingPage = i;
-                count++;
-                if (count == pages) break;
+            if (memMap[i] == null) {
+                //If the count is 0, we set the start of the block to the index.
+                if (consecutiveFreePages == 0)
+                    startingVirtualPointer = i;
+                //Then we increment the count of free pages found then check If the count is equal to the amount of pages that we actual need if it is we break.
+                if (++consecutiveFreePages == amountOfPages)
+                    break;
+            //This index is not a free page so reset the counter and start of the virtual pointer
             } else {
-                count = 0;
-                startingPage = -1;
+                consecutiveFreePages = 0;
+                startingVirtualPointer = -1;
             }
         }
-
-        // No virtual space found
-        if (count < pages) return -1;
-
-        // Find free physical pages, mark as in use, assign to process's map
-        int virtualPage = startingPage;
-        for (int i = 0; i < freePages.length && pages > 0; i++) {
-            if (freePages[i]) {
-                freePages[i] = false;
-                memMap[virtualPage] = i;
-                virtualPage++;
-                pages--;
-            }
+        //Check after we find the consecutive free pages, if the is less than what we actually need we return -1
+        if (consecutiveFreePages < amountOfPages)
+            return -1;
+        //Creates new instances of VirtualToPhysicalMapping and populates the memory map array for each page.
+        for (int i = startingVirtualPointer; i < startingVirtualPointer + amountOfPages; i++) {
+            memMap[i] = new VirtualToPhysicalMapping();
         }
-
-        return startingPage * 1024;
+        //Return the starting virtual pointer (Page) for the block of free memory and multiply it by 1 kb for address.
+        return startingVirtualPointer * 1024;
     }
 
     private boolean FreeMemory(int pointer, int size) {
-       int pages = size / 1024;
-       int startingPage = pointer / 1024;
-       for (int i = 0; i < pages; i++) {
-           int physicalPage = getCurrentlyRunning().getMemoryPageMap()[startingPage + i];
-           if (physicalPage != -1) {
-               freePages[physicalPage] = true;
-               getCurrentlyRunning().getMemoryPageMap()[startingPage + i] = -1;
-           }
-       }
-       return true;
-    }
-
-    private void FreeAllMemory(PCB currentlyRunning) {
-        int[] memoryMap = currentlyRunning.getMemoryPageMap();
-        for (int i = 0; i < memoryMap.length; i++) {
-            if (memoryMap[i] != -1) {
-                freePages[memoryMap[i]] = true;
-                memoryMap[i] = -1;
+        //Preliminary checks for validation
+        if (size <= 0 || size % 1024 != 0 || pointer < 0 || pointer % 1024 != 0)
+            return false;
+        PCB currentProcess = getCurrentlyRunning();
+        VirtualToPhysicalMapping[] memMap = currentProcess.getMemoryPageMap();
+        int virtualAddress = pointer / 1024;
+        int amountToFree = size / 1024;
+        //Check if the virtual address and the amount to free is out of bounds in the memory map.
+        if (virtualAddress + amountToFree > memMap.length )
+            return false;
+        //Loop over the count of pages that we need to free and mark the physical pages as not in use and remove the mappings from memMap
+        for (int i = virtualAddress; i < virtualAddress + amountToFree; i++) {
+            //Set the Virtual To Physical Mapping (VTP) object to the current processes memory block at the virtual add.
+            VirtualToPhysicalMapping vtpEntry = memMap[i];
+            //If the vtp entry is not null then check if the physical page number is not -1 if not we update the physical memory in use and set the entry for each block to null.
+            if (vtpEntry != null ) {
+                if (vtpEntry.physicalPageNumber != -1 ) {
+                    freePages[vtpEntry.physicalPageNumber] = true;
+                }
+                memMap[i] = null;
             }
         }
+        //Clear the TLB after freeing the memory.
+        Hardware.ClearTheTLB();
+        return true;
+    }
+
+    //Free all of the memory of the currently running process.
+    private void FreeAllMemory(PCB currentlyRunning) {
+        if (currentlyRunning == null) return;
+        VirtualToPhysicalMapping[] memMap = currentlyRunning.getMemoryPageMap();
+        //Loop over the processes memory map and free all of the pages.
+        for (int i = 0; i < memMap.length; i++) {
+            if (memMap[i] != null) {
+                if (memMap[i].physicalPageNumber != -1) {
+                    freePages[memMap[i].physicalPageNumber] = true;
+                }
+                memMap[i] = null;
+            }
+        }
+        //Clear TLB after freeing all memory.
+        Hardware.ClearTheTLB();
     }
     //Accessor: returns currentlyRunning PCB from scheduler.
     public PCB getCurrentlyRunning() {
@@ -236,5 +315,17 @@ public class Kernel extends Process implements Device {
     }
     public void freeAllMemory(PCB pcb) {
         FreeAllMemory(pcb);
+    }
+
+    //If the physical page is -1, we find a physical page in use and assign it
+    private boolean physicalPageInUse(VirtualToPhysicalMapping[] memoryMap, int virtualPage) {
+        for (int i = 0; i < freePages.length; i++) {
+            if (freePages[i]) {
+                freePages[i] = false;
+                memoryMap[virtualPage].physicalPageNumber = i;
+                return true;
+            }
+        }
+        return false;
     }
 }

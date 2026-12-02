@@ -1,4 +1,4 @@
-public class SecondProcess extends UserlandProcess{
+public class SecondProcess extends UserlandProcess {
     @Override
     public void main() {
         System.out.println("====Second Process Has Started To Open Devices From The First Process!====");

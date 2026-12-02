@@ -36,7 +36,7 @@ public class Scheduler {
 
     //Use an iterator to loop through sleeping process list, we check while the iterator has a next process, we set as a new PCB then check timing with current clock.
     public void SwitchProcess() {
-        Hardware.clearTLB();
+        Hardware.ClearTheTLB(); //clear TLB on task switch
         Iterator<PCB> sleepingProcessesIterator = sleepingProcesses.iterator();
         while (sleepingProcessesIterator.hasNext()) {
             PCB sleepingProcess = sleepingProcessesIterator.next();
@@ -211,7 +211,42 @@ public class Scheduler {
             pcb.setWaiting(false);
         }
     }
+
     public PCB getCurrentlyRunning() {
         return currentlyRunning;
+    }
+
+    //Merges all the queues and processes into one arrayList for paging and returns the final array list.
+    private ArrayList<PCB> mergeProcesses() {
+        ArrayList<PCB> mergedProcesses = new ArrayList<>();
+        //Uses List.of to populate the above arraylist with all the queues and the current process.
+        List.of(realTimeQueue, interactiveQueue, backgroundQueue, sleepingProcesses, waitingProcesses.values()).forEach(mergedProcesses::addAll);
+        if (currentlyRunning != null) mergedProcesses.add(currentlyRunning);
+        return mergedProcesses;
+    }
+    //Finds if page in the process has physical memory. If found, marks process as true having a page in physical memory otherwise false
+    private boolean processPhysicalMemoryPage(PCB pcb) {
+        VirtualToPhysicalMapping[] memMap = pcb.getMemoryPageMap();
+        for (int i = 0; i < memMap.length; i++) {
+            if (memMap[i] != null && memMap[i].physicalPageNumber != -1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    //Returns a random process that has a page in physical memory. Loops through all possible occurences where a process may be found.
+    public PCB getRandomProcess() {
+        ArrayList<PCB> mergedProcesses = mergeProcesses();
+        //Keep searching randomly until we find a process with a physical memory page.
+        for (;;) {
+            //Creates a random index between 0 and the size of the allProcess array list
+            int idx = ran.nextInt(mergedProcesses.size());
+            //Get's the random process at whatever index was generated, if that process has a page in physical mem return it otherwise keep checking.
+            PCB randomPCB = mergedProcesses.get(idx);
+            if (processPhysicalMemoryPage(randomPCB)) {
+                return randomPCB;
+            }
+        }
     }
 }

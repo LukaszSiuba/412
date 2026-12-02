@@ -13,7 +13,7 @@ public class PCB { // Process Control Block
     private final String name;
     private final LinkedList<KernelMessage> messages = new LinkedList<>();
     private  boolean isWaiting;
-    private final int[] memPageMap = new int[100];
+    private final VirtualToPhysicalMapping[] memPageMap = new VirtualToPhysicalMapping[100]; //100 of Virtual to physical mapping classes
 
     //Assigns the pid to nextPid and increments nextPid and set's priority and userlandprocess to passed parameters.
     PCB(UserlandProcess up, OS.PriorityType priority) {
@@ -24,7 +24,6 @@ public class PCB { // Process Control Block
         name = up.getClass().getSimpleName();
         //Fill both the ids and memPageMap int arrays with -1s meaning no ids and no mappings
         Arrays.fill(ids, -1);
-        Arrays.fill(memPageMap, -1);
     }
 
     //Returns the name of the process by getting the class first, then the name of the class.
@@ -99,7 +98,8 @@ public class PCB { // Process Control Block
     public int[] getIds() {
         return ids;
     }
-    public int[] getMemoryPageMap() {
+    //Returns the memory page map of VirtualToPhysicalMappings
+    public VirtualToPhysicalMapping[] getMemoryPageMap() {
         return memPageMap;
     }
 }
